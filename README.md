@@ -1,76 +1,108 @@
 # B6-1 · 학원 탁구 경기 기록 DB
 
-한 경기=한 세트, 단식 중심·일부 복식인 학원 탁구를 기록하는 SQL 실습이다.
-**15개 핵심 쿼리는 학습자가 직접 작성한다. queries.sql에는 조건만 있으며 정답은 없다.**
+SQLite로 학원 탁구의 단식·복식 경기와 선수별 출전 기록을 관리하는 SQL 실습 프로젝트다. 한 경기는 한 세트로 보고, 경기마다 새로 구성되는 A편과 B편에 점수를 기록한다.
 
-## DB 추천: SQLite
+초기 데이터는 가상 선수 12명과 경기 12건(단식 10건, 복식 2건)으로 구성했다. 미출전 선수 4명도 포함해 출전 횟수가 0인 선수를 조회할 수 있다.
 
-서버 설치·계정·포트 설정 없이 파일 하나로 실습할 수 있어 3일 동안 모델링과 SQL에 집중하기 좋다. 미션에서도 SQLite를 허용한다. 이후 다중 사용자 서비스나 서버 운영 학습에서는 PostgreSQL 등을 별도로 검토할 수 있다.
+[테이블 설계와 ERD](docs/design.md) · [SQL 15문제 풀이](queries.sql) · [문항별 실행 결과](results/)
 
-- [SQLite 적합한 사용 사례](https://www.sqlite.org/whentouse.html)
-- [SQLite FK 공식 문서](https://www.sqlite.org/foreignkeys.html)
-- [SQLite CLI 공식 문서](https://www.sqlite.org/cli.html)
+## 점수를 경기 편에 기록하는 이유
 
-## 파일
+김도윤과 이서진은 1번 단식 경기에서 상대였지만 11번 복식 경기에서는 같은 편이었다.
 
-|파일|역할|
-|---|---|
-|schema.sql|4개 테이블 생성, PK/FK/NOT NULL/UNIQUE/CHECK|
-|seed.sql|가상 데이터 입력: 선수 12, 경기 12, 경기 편 24, 출전 28|
-|queries.sql|15문제 조건과 빈 SQL 풀이 칸|
-|docs/design.md|ERD, 데이터 사전, 설계 이유와 한계|
-|docs/study-plan.md|3일 학습 순서, 평가 질문|
-|docs/checklist.md|필수 요구사항 체크리스트|
-|results/|직접 실행한 결과를 남길 템플릿|
-|scripts/setup_db.py|선택: Python 표준 라이브러리로 초기 DB 생성|
+| 경기 | 유형 | A편 | B편 | 점수(A–B) |
+| --- | --- | --- | --- | --- |
+| 1 | 단식 | 김도윤 | 이서진 | 11–8 |
+| 11 | 복식 | 김도윤, 이서진 | 박하준, 최수빈 | 11–7 |
 
-## 시작하기
+11번 경기에서 김도윤과 이서진이 함께 얻은 11점은 A편에 한 번만 저장한다. 선수별 출전 명단을 조회하면 두 선수 옆에 11점이 각각 표시된다. 이 결과를 그대로 합산하면 22점으로 중복 계산되므로 경기별 총점은 경기 편을 기준으로 구한다.
 
-저장소를 내려받아 최상위 폴더에서 실행한다. Python 3가 있으면 별도 패키지 설치 없이:
+| 테이블 | 한 행의 의미 | 초기 행 수 |
+| --- | --- | ---: |
+| `players` | 선수 한 명의 ID와 닉네임 | 12 |
+| `matches` | 경기 한 건의 일시와 단식·복식 구분 | 12 |
+| `match_sides` | 한 경기의 A편 또는 B편과 그 편의 점수 | 24 |
+| `appearances` | 선수 한 명이 특정 경기 편으로 출전한 기록 | 28 |
 
-```sh
+`appearances`는 `player_id`로 선수와, `side_id`로 경기 편과 연결된다. 경기 편에서 `match_id`를 따라가면 언제 어떤 경기를 했는지 알 수 있다. 복식 선수별 개인 득점은 기록하지 않는다.
+
+## 실행 방법
+
+### 1. 새 DB 만들기
+
+Python 3가 설치된 환경에서 프로젝트 최상위 폴더를 열고 실행한다. 별도 패키지나 DB 서버는 필요 없다.
+
+```powershell
 python scripts/setup_db.py practice.db
 ```
 
-환경에 따라 python 대신 python3 또는 Windows의 py를 사용한다. 기존 파일은 덮어쓰지 않는다. 다시 초기 데이터가 필요하면 practice2.db처럼 새 이름을 사용한다.
+[생성 스크립트](scripts/setup_db.py)는 [schema.sql](schema.sql)과 [seed.sql](seed.sql)을 순서대로 실행한다. 기존 파일은 덮어쓰지 않으므로 처음부터 다시 실습할 때는 `practice2.db`처럼 사용하지 않은 이름을 지정한다.
 
-SQLite CLI를 설치했다면:
-
-```sh
-sqlite3 practice.db
-```
-
-새 연결에서 아래를 실행한다. SQLite 전용 명령이다.
-
-```sql
-PRAGMA foreign_keys = ON;
-PRAGMA foreign_keys;
-```
-
-두 번째 결과가 1인지 확인한다. 매 연결에서, 트랜잭션 시작 전에 켠다.
-CLI 출력은 `.headers on`, `.mode column`으로 읽기 쉽게 바꿀 수 있다.
-GUI SQL 편집기를 사용해도 DB 파일을 열고 동일하게 FK를 활성화한다.
-
-Python 보조 도구 없이 **비어 있는 새 DB**에서 직접 실습하려면 schema.sql → seed.sql 순서로 실행한다. CLI에서는:
+SQLite CLI에서는 빈 DB를 연 뒤 다음 두 명령으로도 초기화할 수 있다.
 
 ```text
 .read schema.sql
 .read seed.sql
 ```
 
-두 SQL 파일은 재실행용 삭제 명령을 포함하지 않는다. 기존 데이터에 반복 실행하면 중복 오류가 나는 것이 정상이다.
+### 2. DB 연결과 외래 키 확인
 
-## 직접 풀기
+VS Code의 SQLite 확장(alexcvzz)을 사용한다면 `Ctrl + Shift + P`로 명령 팔레트를 연다. `SQLite: Open Database`로 DB를 열고, `queries.sql`에서 `SQLite: Use Database`로 같은 파일을 선택한다.
 
-1. docs/design.md를 읽고 단식·복식 데이터가 저장되는 위치를 확인한다.
-2. queries.sql에서 한 문제씩 SQL을 작성하고 선택 실행한다.
-3. results/Q01.md부터 실제 SQL과 결과를 기록한다.
-4. Q01~Q12를 먼저 수행하고 Q13~Q15를 순서대로 실행한다.
-5. docs/checklist.md를 점검한다. 마지막 인덱스 생성도 직접 풀어야 하므로 schema.sql에는 검색용 인덱스를 미리 만들지 않았다. UNIQUE를 위한 내부 인덱스는 별개다.
+새 연결마다 트랜잭션을 시작하기 전에 아래 SQL을 실행한다. 두 번째 문장의 결과가 `1`이면 외래 키 검사가 활성화된 상태다.
 
-미션은 로컬 SQL 실습이다. API·웹 화면·뷰·프로시저·트리거를 만들지 않는다.
+```sql
+PRAGMA foreign_keys = ON;
+PRAGMA foreign_keys;
+```
 
-## 현재 상태
+### 3. 문제별로 실행하기
 
-스키마·샘플 데이터·학습 문서 준비 완료. 15문제 풀이와 개인 실행 증빙은 미완료다.
-AI가 초안을 작성하고 샘플/제약조건을 검증했다. 본인이 실행하고 설계 이유를 이해한 뒤 제출한다. 개인 회고와 해결 경험은 대신 작성하지 않았다.
+[queries.sql](queries.sql)에서 **한 번에 한 문항의 SQL만 선택해 실행한다.** 전체 파일을 실행하면 닉네임 변경, 선수 삭제, 인덱스 생성까지 수행하므로 새 실습 DB에서만 일괄 실행한다. Q01~Q12는 초기 데이터를 사용하고, Q13~Q15는 아래 순서대로 실행한다. 원본을 유지하려면 새 실습용 DB에서 진행한다.
+
+| 문항 | 실습 내용 | 확인한 결과 |
+| --- | --- | --- |
+| [Q01](results/Q01.md) · [Q02](results/Q02.md) · [Q03](results/Q03.md) · [Q04](results/Q04.md) | 기본 조회, 필터, 정렬, LIMIT | 선수 12명, 단식 10건, 기간 내 5건, 최근 3건 |
+| [Q05](results/Q05.md) · [Q06](results/Q06.md) · [Q07](results/Q07.md) · [Q08](results/Q08.md) | 출전 기록과 선수·경기 정보 연결 | 출전 28행, 경기 편 24행, 미출전 포함 32행, 복식 출전 8행 |
+| [Q09](results/Q09.md) · [Q10](results/Q10.md) · [Q11](results/Q11.md) | 선수별 출전 횟수, 경기별 총점, 유형별 편당 평균 | 미출전 4명은 0회, 경기별 총점 12행, 복식 평균 9.5점·단식 평균 9.8점 |
+| [Q12](results/Q12.md) | 서브쿼리로 미출전 선수 조회 | 선수 ID 9~12 |
+| [Q13](results/Q13.md) | 닉네임 변경 | 1번 선수 김도윤 → 연습선수01 |
+| [Q14](results/Q14.md) | ID와 미출전 여부를 확인한 뒤 삭제 | 초기 데이터 기준 12번 오지안 한 명만 삭제 |
+| [Q15](results/Q15.md) | 경기 일시 범위 검색용 인덱스 생성 | `matches.played_at`에 `idx_matches_played_at` 생성 |
+
+## 검증하면서 확인한 점
+
+### 출전 기록이 있는 선수를 삭제하면 어떻게 될까?
+
+초기 데이터에서 1번 선수 김도윤을 참조하는 출전 기록은 4건이다. 외래 키 검사를 켠 SQLite 메모리 DB에서 아래 삭제를 시도하자 `FOREIGN KEY constraint failed` 오류가 발생했고 선수와 출전 기록이 모두 남았다.
+
+```sql
+DELETE FROM players WHERE player_id = 1;
+```
+
+현재 스키마는 외래 키의 기본 동작인 `NO ACTION`을 사용한다. `ON DELETE CASCADE`를 지정하면 선수를 삭제할 때 연결된 출전 기록까지 자동으로 삭제할 수 있다. 이 프로젝트에서는 과거 경기 명단을 보존하기 위해 자동 삭제를 적용하지 않았다.
+
+### 미출전 선수의 출전 횟수가 왜 1로 나왔을까?
+
+[Q09](results/Q09.md)에서 `LEFT JOIN`은 미출전 선수도 한 행씩 남긴다. 처음 사용한 `COUNT(*)`는 그 행까지 세었다. `COUNT(appearance_id)`로 바꾸자 출전 ID가 `NULL`인 행을 제외해 미출전 선수 4명의 출전 횟수가 모두 0으로 집계됐다.
+
+### 평균을 구할 때 무엇으로 묶어야 할까?
+
+[Q11](results/Q11.md)에서 `side_id`로 묶으면 편마다 점수가 하나뿐이라 원래 점수 24개가 그대로 나왔다. `match_id`로 묶으면 경기별 평균 12개가 나온다. `match_type`으로 묶어 복식 4개 편과 단식 20개 편의 평균을 각각 구했다.
+
+### 인덱스를 만들면 무엇이 달라질까?
+
+[Q15](results/Q15.md)에서 같은 기간을 조회한 결과, 인덱스 생성 전후 모두 동일한 경기 5건을 반환했다. `EXPLAIN QUERY PLAN`으로 확인한 실행 계획은 전체 테이블 스캔에서 인덱스 범위 검색으로 바뀌었다. 경기 12건만으로 실행 속도 개선을 단정하기는 어렵다.
+
+## 검증 범위
+
+초기 시드로 만든 SQLite 메모리 DB에서 15개 SQL을 문항별로 순서대로 실행했다. 각 결과 파일에는 실행 환경과 실제 결과를 기록했다. 스키마 초안 작성과 실행 검증, 결과 문서 정리에 AI를 활용했다.
+
+외래 키는 참조 대상의 존재를 확인한다. 경기마다 A편과 B편이 모두 있는지, 단식은 편당 1명이고 복식은 2명인지 등은 별도로 확인해야 한다. 자세한 제약과 한계는 [설계 문서](docs/design.md)에 정리했다.
+
+
+## 보너스 실습
+
+[bonus.sql](bonus.sql)에 풀이를 작성하고 [결과 양식](results/bonus.md)에 실행 결과와 해석을 기록한다. 초기 상태가 필요하므로 프로젝트 루트에서 `python scripts/setup_db.py bonus.db`로 별도 DB를 한 번 생성한다. VS Code에서 `bonus.sql`을 열고 `SQLite: Use Database`로 `bonus.db`를 선택한다. Q13~Q15는 이 DB에서 실행하지 않는다.
+
+[진행 체크리스트](docs/checklist.md)
