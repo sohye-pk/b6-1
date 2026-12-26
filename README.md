@@ -103,6 +103,6 @@ DELETE FROM players WHERE player_id = 1;
 
 ## 보너스 실습
 
-[bonus.sql](bonus.sql)에 풀이를 작성하고 [결과 양식](results/bonus.md)에 실행 결과와 해석을 기록한다. 초기 상태가 필요하므로 프로젝트 루트에서 `python scripts/setup_db.py bonus.db`로 별도 DB를 한 번 생성한다. VS Code에서 `bonus.sql`을 열고 `SQLite: Use Database`로 `bonus.db`를 선택한다. Q13~Q15는 이 DB에서 실행하지 않는다.
+[보너스 SQL](bonus.sql)과 [실행 결과 및 해석](results/bonus.md)을 함께 확인할 수 있다. B02는 의도적으로 외래 키 오류를 발생시키므로 문항별로 실행한다. 초기 상태가 필요하므로 프로젝트 루트에서 `python scripts/setup_db.py bonus.db`로 별도 DB를 한 번 생성한다. VS Code에서 `bonus.sql`을 열고 `SQLite: Use Database`로 `bonus.db`를 선택한다. Q13~Q15는 이 DB에서 실행하지 않는다.
 
 [진행 체크리스트](docs/checklist.md)
