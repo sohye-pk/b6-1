@@ -2,7 +2,115 @@
 
 [구두 평가 답변](oral-review.md)을 공부한 뒤, 쿼리를 조금 바꾸면 결과가 왜 달라지는지 직접 확인하는 실습이다. 예제는 [초기 데이터](../seed.sql) 기준이다. Q13과 Q14를 실행했다면 프로젝트 루트에서 `python scripts/setup_db.py concepts.db`로 새 DB를 만들어 사용한다.
 
-**먼저 해 볼 것** — 1절에서 JOIN 결과가 몇 행인지 예상하고, 3절에서 조건의 위치를 바꿔 본다. 7절에서는 변경한 값이 언제 원래대로 돌아오는지 확인한다.
+## SELECT는 어떤 순서로 처리될까?
+
+**SQL은 SELECT부터 쓰지만, 결과를 이해할 때는 FROM부터 읽는다.** 먼저 어디에서 어떤 행을 가져올지 정하고, 마지막에 어떤 순서로 몇 행을 보여 줄지 정한다.
+
+| 작성 순서 | 논리적 처리 순서 |
+| --- | --- |
+| 1. SELECT DISTINCT | 1. FROM → JOIN의 ON 조건으로 행 연결 |
+| 2. FROM, JOIN, ON | 2. WHERE로 개별 행 필터링 |
+| 3. WHERE | 3. GROUP BY로 묶고 집계값 계산 |
+| 4. GROUP BY | 4. HAVING으로 그룹 필터링 |
+| 5. HAVING | 5. SELECT로 출력할 열과 계산식 결정 |
+| 6. ORDER BY | 6. DISTINCT로 중복된 결과 행 제거 |
+| 7. LIMIT, OFFSET | 7. ORDER BY로 정렬 |
+| | 8. OFFSET만큼 건너뛰고 LIMIT만큼 반환 |
+
+이 순서는 **한 SELECT문의 결과가 정해지는 논리**를 설명한다. 실제 SQLite가 매번 테이블 전체를 읽고 각 단계의 결과를 따로 저장한다는 뜻은 아니다. 예를 들어 인덱스로 필요한 범위만 읽거나 이미 정렬된 순서를 활용할 수 있다. 실제 접근 방식은 [실행 계획](../results/Q15.md)에서 확인한다.
+
+이 표는 일반적인 단일 SELECT문 기준이다. 서브쿼리가 있다면 안쪽 SELECT가 반환하는 값이나 행을 먼저 파악한 뒤 바깥쪽에서 어디에 쓰는지 확인한다. 실제로 안쪽 쿼리가 항상 먼저 한 번만 실행되는 것은 아니다.
+
+### 예제 하나를 처음부터 끝까지 따라가기
+
+**단식 경기에서 양쪽 점수의 합이 20점 이상인 경우, 서로 다른 합계 중 높은 두 값은 무엇일까?**
+
+```sql
+SELECT DISTINCT SUM(s.score) AS total_score
+FROM matches AS m
+JOIN match_sides AS s ON s.match_id = m.match_id
+WHERE m.match_type = 'singles'
+GROUP BY m.match_id
+HAVING SUM(s.score) >= 20
+ORDER BY total_score DESC
+LIMIT 2 OFFSET 0;
+```
+
+| 단계 | 데이터가 어떻게 바뀌나? | 남은 결과 |
+| --- | --- | --- |
+| FROM | 경기 목록을 출발점으로 삼는다. | 경기 12건 |
+| JOIN … ON | 경기 ID가 같은 A편과 B편을 연결한다. | 편 24행 |
+| WHERE | 복식 두 경기의 네 편을 제외한다. | 단식 20행 |
+| GROUP BY + SUM | 같은 경기의 두 편을 묶어 점수를 더한다. | 경기 10개 그룹 |
+| HAVING | 합계가 20점 이상인 그룹을 남긴다. | 경기 ID 2, 3, 6, 7, 9 |
+| SELECT | 합계만 출력하고 열 이름을 total_score로 붙인다. | 20, 22, 22, 20, 24 |
+| DISTINCT | 같은 합계는 한 번만 남긴다. | 20, 22, 24 |
+| ORDER BY | 큰 합계부터 정렬한다. | 24, 22, 20 |
+| OFFSET과 LIMIT | 0개를 건너뛰고 앞에서 두 행을 반환한다. | **24, 22** |
+
+정렬 전의 숫자 나열은 계산을 설명하기 위한 예시다. ORDER BY가 없으면 반환 순서는 보장되지 않는다.
+
+- **왜 WHERE에 SUM을 쓸 수 없을까?** 이 단계에서는 경기별 합계가 아직 없다. 개별 행의 경기 유형은 WHERE에서, 그룹의 합계는 HAVING에서 검사한다.
+- **왜 DISTINCT를 써도 22점 경기가 두 개 나올 수 있을까?** SELECT에 경기 ID까지 넣으면 (3, 22)와 (6, 22)는 서로 다른 행이다. DISTINCT는 출력하는 열 전체의 조합을 비교한다.
+- **두 번째와 세 번째 값이 필요하면?** 위 예제의 마지막 줄을 `LIMIT 2 OFFSET 1`로 바꾸면 24를 건너뛰고 22와 20을 반환한다.
+
+### 합계의 순위와 경기의 순위는 어떻게 다를까?
+
+이번에는 **합계가 높은 단식 경기 두 건**을 찾는다. 합계가 같으면 경기 ID가 작은 경기를 먼저 뽑는다.
+
+```sql
+SELECT m.match_id, SUM(s.score) AS total_score
+FROM matches AS m
+JOIN match_sides AS s ON s.match_id = m.match_id
+WHERE m.match_type = 'singles'
+GROUP BY m.match_id
+HAVING SUM(s.score) >= 20
+ORDER BY total_score DESC, m.match_id ASC
+LIMIT 2;
+```
+
+결과는 9번 경기(24점), 3번 경기(22점)다. 6번 경기도 22점이지만 두 번째 정렬 기준 때문에 3번이 먼저 나온다. LIMIT으로 일부만 가져올 때는 동점 처리 기준까지 정해야 같은 데이터에서 같은 경기를 고를 수 있다.
+
+## SQL을 읽기 위한 기본 용어
+
+| 용어 | 이 프로젝트에서의 의미 |
+| --- | --- |
+| 데이터베이스와 DBMS | `practice.db`는 데이터를 담은 파일이고 SQLite는 그 데이터를 저장하고 조회하는 소프트웨어다. |
+| 스키마 | 테이블, 열, 자료형, 키와 제약조건을 정의한 구조다. [schema.sql](../schema.sql)에서 확인한다. |
+| 행과 열 | players의 한 행은 선수 한 명이다. nickname 열은 각 선수의 닉네임을 담는다. |
+| 기본키와 외래 키 | 기본키는 행을 식별하고, 외래 키는 다른 행을 참조한다. 같은 선수 ID가 여러 출전 행에 나타날 수 있다. |
+| 별칭 AS | `matches AS m`은 쿼리 안에서 테이블을 m으로 부른다. `AS total_score`는 결과 열에 이름을 붙인다. 원래 테이블 이름과 열 이름은 그대로다. |
+| 리터럴과 식 | `'singles'`는 고정된 문자열이고 `a.score - b.score`는 행의 값으로 계산하는 식이다. |
+
+### SELECT, CREATE, INSERT는 어떻게 구분할까?
+
+| 목적 | 대표 구문 | 프로젝트 예시 |
+| --- | --- | --- |
+| 구조 정의(DDL) | CREATE, ALTER, DROP | 테이블이나 인덱스를 만들고 구조를 변경한다. |
+| 데이터 변경(DML) | INSERT, UPDATE, DELETE | 선수를 등록하고 닉네임을 바꾸거나 선수 행을 삭제한다. |
+| 데이터 조회 | SELECT | 출전 명단을 읽는다. 분류에 따라 DQL로 구분하거나 DML에 포함한다. |
+| 트랜잭션 제어 | BEGIN, COMMIT, ROLLBACK | 여러 변경을 묶고 확정하거나 취소한다. |
+
+CRUD에서 Create는 **데이터 한 건을 등록하는 INSERT**에 해당한다. DELETE는 행을 지우고 DROP TABLE은 테이블 자체를 제거한다. UPDATE와 DELETE에서 WHERE를 생략하면 모든 행이 대상이 되므로 같은 조건으로 SELECT를 먼저 실행해 범위를 확인한다.
+
+### AND와 OR가 섞이면 어떤 조건부터 적용될까?
+
+괄호가 없으면 AND가 OR보다 먼저 묶인다. 예를 들어 **1번 또는 11번 경기의 A편만** 조회하려고 한다.
+
+```sql
+SELECT match_id, side_label
+FROM match_sides
+WHERE (match_id = 1 OR match_id = 11) AND side_label = 'A'
+ORDER BY match_id;
+```
+
+괄호를 빼면 1번 경기에는 A편 조건이 적용되지 않아 1번 B편까지 나온다. 같은 열의 여러 값 중 하나를 찾을 때는 `WHERE match_id IN (1, 11) AND side_label = 'A'`로 써도 된다.
+
+### 일반 함수와 집계 함수는 결과 행 수가 어떻게 다를까?
+
+- `ABS(a.score - b.score)`는 각 행에서 점수 차의 절댓값을 계산한다. 입력이 12행이면 계산값도 12개다.
+- `AVG(score)`는 여러 행에서 평균 하나를 계산한다. GROUP BY가 없으면 전체를 한 그룹으로 보고, GROUP BY가 있으면 그룹별로 계산한다.
+- `ROUND(AVG(score), 1)`은 평균을 먼저 계산한 뒤 소수점 첫째 자리까지 반올림한다. 괄호 안의 식부터 읽으면 된다.
 
 ## 1. JOIN을 하면 왜 합계가 두 배가 될까?
 
@@ -86,17 +194,6 @@ SQLite 결과는 차례로 NULL, 1, NULL이다. 마지막 식에서는 4가 알�
 - 이 프로젝트의 `appearances.player_id`는 NOT NULL이므로 [Q12의 NOT IN](../results/Q12.md)은 안전하다. 비교 목록에 NULL이 들어올 수 있다면 [B01의 NOT EXISTS](../bonus.sql)처럼 일치하는 행이 있는지 직접 검사할 수 있다.
 
 ## 5. WHERE와 HAVING은 언제 적용될까?
-
-결과를 이해할 때는 다음 순서로 생각하면 편하다. 실제 데이터 접근 순서는 DB가 실행 계획에 따라 바꿀 수 있다.
-
-| 순서 | 구문 | 하는 일 |
-| --- | --- | --- |
-| 1 | FROM, JOIN, ON | 테이블을 읽고 행을 연결한다. |
-| 2 | WHERE | 묶기 전에 개별 행을 거른다. |
-| 3 | GROUP BY, 집계 함수 | 같은 기준의 행을 묶고 그룹별 값을 계산한다. |
-| 4 | HAVING | 조건을 만족하는 그룹을 남긴다. |
-| 5 | SELECT, DISTINCT | 출력할 값을 정하고 필요한 경우 중복을 제거한다. |
-| 6 | ORDER BY, LIMIT | 정렬하고 반환할 행 수를 제한한다. |
 
 예를 들어 단식 경기 중 점수 차가 2점 이하인 경기만 찾을 때, 단식 여부는 한 경기의 정보만 봐도 알 수 있지만 점수 차는 양쪽 편을 모아야 알 수 있다.
 
