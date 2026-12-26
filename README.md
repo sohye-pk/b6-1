@@ -127,4 +127,5 @@ DELETE FROM players WHERE player_id = 1;
 
 - [설계와 데이터 사전](docs/design.md)
 - [학습 순서와 평가 연습 질문](docs/study-plan.md)
+- [구두 평가 대비 · 핵심 질문 13개와 프로젝트 사례](docs/oral-review.md)
 - [필수 및 보너스 산출물 확인표](docs/checklist.md)
