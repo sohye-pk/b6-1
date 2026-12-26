@@ -128,4 +128,5 @@ DELETE FROM players WHERE player_id = 1;
 - [설계와 데이터 사전](docs/design.md)
 - [학습 순서와 평가 자료](docs/study-plan.md)
 - [구두 평가 대비 · 평가항목 1~4의 질문과 답변](docs/oral-review.md)
+- [추가 학습 · 탁구 기록으로 이해하는 DB 기본 원리](docs/db-fundamentals.md)
 - [필수 및 보너스 산출물 확인표](docs/checklist.md)
